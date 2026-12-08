@@ -697,6 +697,34 @@ function flash(type,text){
 }
 
 /* ---------------- Transaction Engine (double entry) ---------------- */
+var UNUSUAL = {ui:false, skip:false, okUntil:0};
+function umedian(a){ const b=a.slice().sort((x,y)=>x-y), n=b.length; return n? (n%2?b[(n-1)/2]:(b[n/2-1]+b[n/2])/2):0; }
+// Returns a plain-language warning if this amount is far above what is normal for this member / the group, else ''.
+// Only a hint: the user can still continue. Pure function (no popups) so it can be tested.
+function unusualAmountWarning(t, amt){
+  try{
+    if(t.reversalOf || !amt) return '';
+    const tx = DB.transactions.filter(x=>!x.reversed && !x.reversalOf);
+    let kind='', mine=[], group=[];
+    if(t.credit==='MEMBER_SAVINGS'){ kind='savings'; mine=tx.filter(x=>x.credit==='MEMBER_SAVINGS'&&x.memberId===t.memberId).map(x=>x.amount); group=tx.filter(x=>x.credit==='MEMBER_SAVINGS').map(x=>x.amount); }
+    else if(t.credit==='MEMBER_LOANS'){ kind='loan repayment'; mine=tx.filter(x=>x.credit==='MEMBER_LOANS'&&x.memberId===t.memberId).map(x=>x.amount); group=tx.filter(x=>x.credit==='MEMBER_LOANS').map(x=>x.amount); }
+    else if(t.debit==='MEMBER_LOANS'){ kind='loan'; group=tx.filter(x=>x.debit==='MEMBER_LOANS').map(x=>x.amount); }
+    else if(String(t.debit||'').startsWith('EXP_')){ kind='expense'; group=tx.filter(x=>String(x.debit||'').startsWith('EXP_')).map(x=>x.amount); }
+    else return '';
+    let usual=0, who='';
+    if(mine.length>=3){ usual=umedian(mine); who=(t.memberId?memberName(t.memberId)+"'s":'this member\'s'); }
+    else if(group.length>=5){ usual=umedian(group); who="the group's"; }
+    if(!usual || amt < usual*5) return '';
+    const r = amt/usual, tenx = (Math.abs(r-10)<1.5||Math.abs(r-100)<15);
+    return 'You are entering '+rupee(amt)+' as '+kind+'. '+who+' usual '+kind+' is about '+rupee(usual)+'.'+(tenx?' Did you type an extra zero? ('+rupee(Math.round(amt/ (r>50?100:10)))+' would match the usual amount.)':'')+' Continue only if the amount is correct.';
+  }catch(e){ return ''; }
+}
+function unusualAmountGate(t, amt){
+  if(!UNUSUAL.ui || UNUSUAL.skip || Date.now()<UNUSUAL.okUntil) return;
+  const w = unusualAmountWarning(t, amt); if(!w) return;
+  if(typeof confirm==='function' && confirm('⚠ '+w)){ UNUSUAL.okUntil = Date.now()+4000; logAudit('UNUSUAL_AMOUNT_CONFIRMED', w.slice(0,160)); return; }
+  throw new Error('Entry cancelled — the amount looked unusually large. Please check and enter it again.');
+}
 function postTxn(t){
   // t: {date, type, debit, credit, amount, memberId, loanId, narration, meetingId, category}
   // A UPI collection/payment on a normal SHG savings-account UPI ID settles directly into that
@@ -720,6 +748,7 @@ function postTxn(t){
   if(t.debit===t.credit) throw new Error('Debit and credit accounts must be different — "'+accountLabel(t.debit)+'" was selected on both sides.');
   const amt = Math.round((parseFloat(t.amount)||0)*100)/100;
   if(amt<=0) throw new Error('Amount must be greater than zero.');
+  unusualAmountGate(t, amt);
   // Physical cash in hand can never go below zero — you cannot pay out currency notes you don't
   // actually have, unlike a bank account which can carry an agreed overdraft/CC limit. This is
   // the single central point every cash-reducing entry across the whole app posts through
@@ -6295,7 +6324,8 @@ function deFindMember(o){
   return {err:'Member "'+o.MemberName+'" not found — spell it exactly as in the Members list.'};
 }
 function deHash(s){ let h=5381; for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))|0; } return String(h>>>0)+':'+s.length; }
-function deRun(rows, opts, commit){
+function deRun(rows, opts, commit){ const _u=UNUSUAL.skip; UNUSUAL.skip=true; try{ return deRun0(rows, opts, commit); } finally{ UNUSUAL.skip=_u; } }
+function deRun0(rows, opts, commit){
   const snap = JSON.stringify(DB);
   const res = {errors:[], warnings:[], byType:{}, byDate:{}, posted:0, meetings:0, rowsRead:0, newLoans:0, totals:{in:0,out:0}};
   const err=(row,msg)=>res.errors.push({row,msg}), warn=(row,msg)=>res.warnings.push({row,msg});
@@ -10740,6 +10770,7 @@ function aiTrainingQuick(q){
 const HELP_KB = [
   {kw:['loan health','traffic light','who is late','red green','late loan','passbook','whatsapp','voice entry','speak meeting','bank package','bank ready','photo proof','photo of passbook','logo','reminder','practice mode','practice','compare groups','year in review','smart tools'], a:'Smart Tools (left menu): Loan Health shows every running loan as green / amber / red from your own books (this app\'s simple guide, not an official rule). WhatsApp Passbook makes each member a picture of her savings, loan and last entries to send on WhatsApp. Speak the Meeting lets you say names and amounts, check them, then post. Bank-Ready Package is one printable page for the branch. Photo Proof & Logo keeps passbook / register photos and a logo for printed statements. Compare Groups loads many backups side by side for VO / CLF staff. Year in Review summarises the financial year. Practice mode (Dashboard) lets a new treasurer try everything on sample data without saving. Reminders show on the Dashboard whenever the app is opened.'},
   {kw:['early warning','health score','group health','readiness','bank loan readiness','evidence register','digital evidence','financial passport','passport','notification','literacy','academy','quiz','smartsakhi'], a:'SmartSakhi menu: Health & Early Warnings shows an app-calculated 0-100 group health score (formula shown) and warnings for late meetings, falling savings, overdue loans, weak recovery, negative cash, bookkeeping gaps and loan concentration. Bank Loan Readiness is a checklist score you can configure; it is not an official bank score and promises nothing. Evidence Register stores photos or PDFs (up to 1.2 MB) linked to a transaction, loan, member or meeting with reference, user and date. Member Financial Passport is printed only after the member agrees. Notifications show reminders when the app is opened. Financial Literacy Academy has 8 short lessons with quizzes in English, Hindi and Punjabi.'},
+  {kw:['unusual amount','extra zero','large amount','wrong amount','typing mistake'], a:'Unusual-amount warning: if a savings, repayment, loan or expense amount is 5 times or more above what is normal for that member (or the group), the app asks before saving and shows the usual amount. If it looks like an extra zero it says so. You can continue if the amount is correct; the confirmation is recorded in the audit trail. Uploads and reversals are not interrupted.'},
   {kw:['daily entries','daily entry','excel entries','upload entries','post date wise','date wise','datewise','savings sheet','upload savings','upload repayment','upload expenses','transaction upload','sheet for entries'], a:'Daily Entries Upload (left menu → System) lets you enter a whole period\'s savings, withdrawals, loans given, repayments (principal and interest), fines, expenses, bank deposits, bank interest, donations, CIF received / CIF repayments and Revolving Fund received from ONE Excel sheet. Download the sheet, fill one row per entry (date like 05-10-2026, entry type, member name exactly as in the Members list, amount, Cash/Bank), save it as CSV and choose it. The app first CHECKS every row and lists each problem with its row number — nothing is saved until all rows are correct and you press Post. Then it posts date by date through the normal accounting engine (cash-in before cash-out each day, a withdrawal can never exceed the member\'s balance, a repayment can never exceed the loan balance, cash can never go negative) and can create a meeting record for each date. Cash Book, Bank Book, Ledger, Trial Balance, passbooks, Registers, Grading and Monthly Statements build themselves. The same file cannot be posted twice by mistake. Members must already be in the app; opening balances and old loans go through Bulk Data Import. Bank loans to the SHG (TL/CC) are entered on their own screen.'},
   {kw:['entry not saved','not saved','entry rejected','fix button','difference guard','integrity','reason and fix','pop-up','popup'], a:'After every entry the app checks that the books still agree: the Trial Balance, the total of all member savings / member loans / CIF against the sum of the individual accounts, and that every entry is linked to its member, loan or CIF. If a NEW entry would create a difference it is NOT saved — nothing changes in your books — and a pop-up shows the reason in plain words. If a difference is already in your data (for example after a restore or import) a pop-up shows the reason with a Fix button, such as \'Fix: reverse entry V-00787\'. The Fix is an audit-trailed reversal, never a deletion, and the books are re-checked straight after. A bank statement balance that does not match the books shows a Fix button that opens Bank Reconciliation. Authorised excess repayments (with a reason) are still allowed and shown only as a warning.'},
   {kw:['video','tutorial','how to use','how to fill','hint','suggestion','punjabi','hindi language','language','what to fill','वीडियो','ਵੀਡੀਓ'], a:'Video Tutorials (left menu, or the card at the top of the Dashboard) has 9+ lessons in English, Hindi and Punjabi. Press \'Play video guide\' for an animated, narrated walkthrough with its own language buttons — it works offline. Your own recorded videos (YouTube, Google Drive or .mp4 links) can be added per lesson and language. Under every form field a grey tip shows what to fill with an example, and an orange warning appears at once if the value looks wrong (mobile not 10 digits, IFSC wrong, very large amount, interest rate above 36%, future date). Use the EN / हिं / ਪੰ buttons at the top to change the whole app\'s language. Hindi and Punjabi narration needs a Hindi/Punjabi voice installed on the phone; otherwise the written steps are shown.'},
@@ -11416,6 +11447,7 @@ render();
 window.loadDemoData = loadDemoData;
 window.clearDemoData = clearDemoData;
 </script>
+<script>window.addEventListener('load',function(){ try{ UNUSUAL.ui=true; }catch(e){} });</script>
 <script>if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){ window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }</script>
 </body>
 </html>

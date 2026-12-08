@@ -1825,7 +1825,8 @@ function deFindMember(o){
   return {err:'Member "'+o.MemberName+'" not found — spell it exactly as in the Members list.'};
 }
 function deHash(s){ let h=5381; for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))|0; } return String(h>>>0)+':'+s.length; }
-function deRun(rows, opts, commit){
+function deRun(rows, opts, commit){ const _u=UNUSUAL.skip; UNUSUAL.skip=true; try{ return deRun0(rows, opts, commit); } finally{ UNUSUAL.skip=_u; } }
+function deRun0(rows, opts, commit){
   const snap = JSON.stringify(DB);
   const res = {errors:[], warnings:[], byType:{}, byDate:{}, posted:0, meetings:0, rowsRead:0, newLoans:0, totals:{in:0,out:0}};
   const err=(row,msg)=>res.errors.push({row,msg}), warn=(row,msg)=>res.warnings.push({row,msg});

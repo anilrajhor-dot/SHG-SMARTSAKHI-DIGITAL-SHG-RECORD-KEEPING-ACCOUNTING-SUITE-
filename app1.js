@@ -436,6 +436,34 @@ function flash(type,text){
 }
 
 /* ---------------- Transaction Engine (double entry) ---------------- */
+var UNUSUAL = {ui:false, skip:false, okUntil:0};
+function umedian(a){ const b=a.slice().sort((x,y)=>x-y), n=b.length; return n? (n%2?b[(n-1)/2]:(b[n/2-1]+b[n/2])/2):0; }
+// Returns a plain-language warning if this amount is far above what is normal for this member / the group, else ''.
+// Only a hint: the user can still continue. Pure function (no popups) so it can be tested.
+function unusualAmountWarning(t, amt){
+  try{
+    if(t.reversalOf || !amt) return '';
+    const tx = DB.transactions.filter(x=>!x.reversed && !x.reversalOf);
+    let kind='', mine=[], group=[];
+    if(t.credit==='MEMBER_SAVINGS'){ kind='savings'; mine=tx.filter(x=>x.credit==='MEMBER_SAVINGS'&&x.memberId===t.memberId).map(x=>x.amount); group=tx.filter(x=>x.credit==='MEMBER_SAVINGS').map(x=>x.amount); }
+    else if(t.credit==='MEMBER_LOANS'){ kind='loan repayment'; mine=tx.filter(x=>x.credit==='MEMBER_LOANS'&&x.memberId===t.memberId).map(x=>x.amount); group=tx.filter(x=>x.credit==='MEMBER_LOANS').map(x=>x.amount); }
+    else if(t.debit==='MEMBER_LOANS'){ kind='loan'; group=tx.filter(x=>x.debit==='MEMBER_LOANS').map(x=>x.amount); }
+    else if(String(t.debit||'').startsWith('EXP_')){ kind='expense'; group=tx.filter(x=>String(x.debit||'').startsWith('EXP_')).map(x=>x.amount); }
+    else return '';
+    let usual=0, who='';
+    if(mine.length>=3){ usual=umedian(mine); who=(t.memberId?memberName(t.memberId)+"'s":'this member\'s'); }
+    else if(group.length>=5){ usual=umedian(group); who="the group's"; }
+    if(!usual || amt < usual*5) return '';
+    const r = amt/usual, tenx = (Math.abs(r-10)<1.5||Math.abs(r-100)<15);
+    return 'You are entering '+rupee(amt)+' as '+kind+'. '+who+' usual '+kind+' is about '+rupee(usual)+'.'+(tenx?' Did you type an extra zero? ('+rupee(Math.round(amt/ (r>50?100:10)))+' would match the usual amount.)':'')+' Continue only if the amount is correct.';
+  }catch(e){ return ''; }
+}
+function unusualAmountGate(t, amt){
+  if(!UNUSUAL.ui || UNUSUAL.skip || Date.now()<UNUSUAL.okUntil) return;
+  const w = unusualAmountWarning(t, amt); if(!w) return;
+  if(typeof confirm==='function' && confirm('⚠ '+w)){ UNUSUAL.okUntil = Date.now()+4000; logAudit('UNUSUAL_AMOUNT_CONFIRMED', w.slice(0,160)); return; }
+  throw new Error('Entry cancelled — the amount looked unusually large. Please check and enter it again.');
+}
 function postTxn(t){
   // t: {date, type, debit, credit, amount, memberId, loanId, narration, meetingId, category}
   // A UPI collection/payment on a normal SHG savings-account UPI ID settles directly into that
@@ -459,6 +487,7 @@ function postTxn(t){
   if(t.debit===t.credit) throw new Error('Debit and credit accounts must be different — "'+accountLabel(t.debit)+'" was selected on both sides.');
   const amt = Math.round((parseFloat(t.amount)||0)*100)/100;
   if(amt<=0) throw new Error('Amount must be greater than zero.');
+  unusualAmountGate(t, amt);
   // Physical cash in hand can never go below zero — you cannot pay out currency notes you don't
   // actually have, unlike a bank account which can carry an agreed overdraft/CC limit. This is
   // the single central point every cash-reducing entry across the whole app posts through
