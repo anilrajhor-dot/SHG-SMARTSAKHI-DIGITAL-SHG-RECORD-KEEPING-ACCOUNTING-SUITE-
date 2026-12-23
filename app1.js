@@ -366,8 +366,9 @@ function saveDBOrThrow(){
   if(LAST_SAVE_ERROR) throw new Error(LAST_SAVE_ERROR);
 }
 function nextId(prefix){ DB.seq = (DB.seq||1)+1; return prefix+'-'+String(DB.seq).padStart(5,'0'); }
+function localISO(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function nowStamp(){ return new Date().toISOString(); }
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+function todayStr(){ return localISO(new Date()); }
 
 /* ---------------- Utilities ---------------- */
 function rupee(n){
@@ -867,7 +868,7 @@ function calculateCorpus(asOfDate){
 // period, past or present, the user chooses.
 function calculateAverageCorpus(from, to){
   const d = new Date(from+'T00:00:00'); d.setDate(d.getDate()-1);
-  const openingDate = d.toISOString().slice(0,10);
+  const openingDate = localISO(d);
   const opening = calculateCorpus(openingDate).total;
   const closing = calculateCorpus(to).total;
   const average = Math.round(((opening+closing)/2)*100)/100;
@@ -1596,7 +1597,7 @@ function readScreenAloud(){
    Passbook for WhatsApp, voice meeting entry, loan-health lights, bank-ready package, photo proof,
    reminders, practice mode, group comparison, year in review, logo on prints.
    Everything here READS the existing books or posts through deRun()/postTxn() — no parallel maths. */
-function stAddDays(d,n){ const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); }
+function stAddDays(d,n){ const x=new Date(d+'T00:00:00'); x.setDate(x.getDate()+n); return localISO(x); }
 function stDiff(a,b){ return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000); }
 function stT(a,b,c){ return T3(a,b,c); }
 function liveTx(){ return DB.transactions.filter(t=>!t.reversed && !t.reversalOf); }
@@ -1991,7 +1992,7 @@ function viewCompare(){
 let YR_START = '';
 function yearRange(){
   const cur = fyStart(); const s = YR_START || cur; const e = new Date(s+'T00:00:00'); e.setFullYear(e.getFullYear()+1); e.setDate(e.getDate()-1);
-  return {from:s, to:e.toISOString().slice(0,10), cur};
+  return {from:s, to:localISO(e), cur};
 }
 function yearData(from,to){
   const tx = liveTx().filter(t=>t.date>=from && t.date<=to), mem = activeMembers(), per = {};
@@ -2011,7 +2012,7 @@ function viewYearReview(){
   const r = yearRange(), y = yearData(r.from,r.to), prev = new Date(r.cur+'T00:00:00'); prev.setFullYear(prev.getFullYear()-1);
   const top = y.per.slice().sort((a,b)=>b.sav-a.sav).slice(0,3);
   const big = (l,v)=>`<div class="card"><div class="hint">${esc(l)}</div><b style="font-size:24px">${v}</b></div>`;
-  return `<div class="section-title no-print"><h2>🎉 ${esc(stT('Year in Review','साल की झलक','ਸਾਲ ਦੀ ਝਲਕ'))}</h2><span><button class="btn small ${r.from===r.cur?'':'secondary'}" onclick="YR_START='';render()">${esc(stT('This year','यह साल','ਇਹ ਸਾਲ'))}</button> <button class="btn small ${r.from!==r.cur?'':'secondary'}" onclick="YR_START='${prev.toISOString().slice(0,10)}';render()">${esc(stT('Last year','पिछला साल','ਪਿਛਲਾ ਸਾਲ'))}</button> <button class="btn small secondary" onclick="window.print()">🖨</button></span></div>
+  return `<div class="section-title no-print"><h2>🎉 ${esc(stT('Year in Review','साल की झलक','ਸਾਲ ਦੀ ਝਲਕ'))}</h2><span><button class="btn small ${r.from===r.cur?'':'secondary'}" onclick="YR_START='';render()">${esc(stT('This year','यह साल','ਇਹ ਸਾਲ'))}</button> <button class="btn small ${r.from!==r.cur?'':'secondary'}" onclick="YR_START='${localISO(prev)}';render()">${esc(stT('Last year','पिछला साल','ਪਿਛਲਾ ਸਾਲ'))}</button> <button class="btn small secondary" onclick="window.print()">🖨</button></span></div>
    <p class="hint">${fmtDate(r.from)} → ${fmtDate(r.to)}</p>
    <div class="grid cols4">${big(stT('Meetings held','बैठकें हुईं','ਮੀਟਿੰਗਾਂ ਹੋਈਆਂ'),y.meetings)}${big(stT('Saved this year','इस साल बचत','ਇਸ ਸਾਲ ਬੱਚਤ'),rupee(y.sav))}${big(stT('Loans given','दिए गए ऋण','ਦਿੱਤੇ ਕਰਜ਼ੇ'),rupee(y.given))}${big(stT('Loans repaid','लौटे ऋण','ਮੁੜੇ ਕਰਜ਼ੇ'),rupee(y.rep))}${big(stT('Interest earned by group','समूह की ब्याज आय','ਸਮੂਹ ਦੀ ਵਿਆਜ ਆਮਦਨ'),rupee(y.int))}</div>
    <div class="card"><h3 style="margin-top:0">🌟 ${esc(stT('Top savers','सबसे अधिक बचत','ਸਭ ਤੋਂ ਵੱਧ ਬੱਚਤ'))}</h3>${top.map((p,i)=>`<div>${['🥇','🥈','🥉'][i]} ${esc(p.m.name)} — ${rupee(p.sav)}</div>`).join('')||'—'}</div>
@@ -2249,7 +2250,7 @@ function viewPassport(){
 function notifyItems(){
   const items=remindersList().map(r=>pick3(r.t));
   earlyWarnings().filter(w=>w.sev==='high').slice(0,3).forEach(w=>items.push(w.title+' — '+w.action));
-  const fyEnd=(()=>{ const s=new Date(fyStart()+'T00:00:00'); s.setFullYear(s.getFullYear()+1); s.setDate(s.getDate()-1); return s.toISOString().slice(0,10); })();
+  const fyEnd=(()=>{ const s=new Date(fyStart()+'T00:00:00'); s.setFullYear(s.getFullYear()+1); s.setDate(s.getDate()-1); return localISO(s); })();
   const d=stDiff(todayStr(),fyEnd); if(d>=0&&d<=30) items.push('Financial year ends in '+d+' day(s). Plan the closing.');
   return Array.from(new Set(items));
 }
@@ -2863,7 +2864,7 @@ function viewMeetingDetail(meetingId){
 function addDaysStr(dateStr, n){
   const d = new Date((dateStr||todayStr())+'T00:00:00');
   d.setDate(d.getDate()+n);
-  return d.toISOString().slice(0,10);
+  return localISO(d);
 }
 // Unfinished (not yet Completed) action points, oldest first — shown at the start of every
 // meeting and carried forward automatically into the next meeting's agenda. Action points are
@@ -4320,15 +4321,15 @@ function postDepositToBank(ev){
   return false;
 }
 function addMonths(dateStr,n){
-  const d = new Date(dateStr+'T00:00:00'); d.setMonth(d.getMonth()+n); return d.toISOString().slice(0,10);
+  const d = new Date(dateStr+'T00:00:00'), day=d.getDate(); d.setDate(1); d.setMonth(d.getMonth()+n); const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(); d.setDate(Math.min(day,last)); return localISO(d);
 }
 // Advances a date by n instalment periods according to a loan's repayment frequency
 // (Weekly/Fortnightly/Monthly for member loans; Monthly/Quarterly/Half-Yearly/Yearly also used
 // by Bank Loan (TL/CC) facilities, whose instalment/interest cycles run longer). Used for
 // nextDueDate on both member loans and bank facilities, and for the member loan repayment schedule.
 function addPeriod(dateStr, n, frequency){
-  if(frequency==='Weekly'){ const d=new Date(dateStr+'T00:00:00'); d.setDate(d.getDate()+7*n); return d.toISOString().slice(0,10); }
-  if(frequency==='Fortnightly'){ const d=new Date(dateStr+'T00:00:00'); d.setDate(d.getDate()+14*n); return d.toISOString().slice(0,10); }
+  if(frequency==='Weekly'){ const d=new Date(dateStr+'T00:00:00'); d.setDate(d.getDate()+7*n); return localISO(d); }
+  if(frequency==='Fortnightly'){ const d=new Date(dateStr+'T00:00:00'); d.setDate(d.getDate()+14*n); return localISO(d); }
   if(frequency==='Quarterly') return addMonths(dateStr, 3*n);
   if(frequency==='Half-Yearly') return addMonths(dateStr, 6*n);
   if(frequency==='Yearly') return addMonths(dateStr, 12*n);

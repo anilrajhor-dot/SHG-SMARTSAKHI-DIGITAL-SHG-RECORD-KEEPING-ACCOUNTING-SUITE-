@@ -737,7 +737,7 @@ function computeBankLoanInterestSlabwise(bankLoanId, from, to){
   if(!loan) return { total:0, days:0, bySlab:[], segments:[] };
   const acct = bankLoanAcct(loan.type);
   // Opening balance strictly BEFORE `from` (upToDate is inclusive, so use the day before).
-  const fromMinus1 = (()=>{ const d=new Date(from+'T00:00:00'); d.setDate(d.getDate()-1); return d.toISOString().slice(0,10); })();
+  const fromMinus1 = (()=>{ const d=new Date(from+'T00:00:00'); d.setDate(d.getDate()-1); return localISO(d); })();
   let balance = accountBalance(acct, {bankLoanId, upToDate: fromMinus1});
   const openingBalance = balance;
   // Every balance-changing event strictly within [from, to], in date order. This is deliberately
@@ -753,7 +753,7 @@ function computeBankLoanInterestSlabwise(bankLoanId, from, to){
     .sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
   const segments = [];
   let cursor = from;
-  const addDays = (d,n)=>{ const dt=new Date(d+'T00:00:00'); dt.setDate(dt.getDate()+n); return dt.toISOString().slice(0,10); };
+  const addDays = (d,n)=>{ const dt=new Date(d+'T00:00:00'); dt.setDate(dt.getDate()+n); return localISO(dt); };
   const dayDiff = (a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);
   // Group events by date (several movements can land on the same day) so each distinct date only
   // starts one new balance segment.
@@ -2377,7 +2377,7 @@ const NABARD_FORMATS = {
 };
 const NABARD_RECORD_LABELS = {resolutionBook:'Meeting Resolution Book', cashBook:'Cash Book', savingsLedger:'Savings Ledger', loanLedger:'Loan Ledger', generalLedger:'General Ledger', passBook:'Individual Pass Book'};
 const NABARD_RECORD_AUTO = {resolutionBook:true, cashBook:true, savingsLedger:true, loanLedger:true, generalLedger:true, passBook:true}; // all six registers are prepared automatically by this app (Resolution Book via Minutes of Meeting, Individual Pass Book via Member Statement, etc.) so all are auto-scored from Data Quality status — none require manual assessor confirmation
-function nabardSixMonthsAgo(dateStr){ const d=new Date(dateStr+'T00:00:00'); d.setMonth(d.getMonth()-6); return d.toISOString().slice(0,10); }
+function nabardSixMonthsAgo(dateStr){ const d=new Date(dateStr+'T00:00:00'); d.setMonth(d.getMonth()-6); return localISO(d); }
 function nabardPeriodMonths(from,to){ const days=(new Date(to+'T00:00:00')-new Date(from+'T00:00:00'))/86400000; return Math.max(1, Math.round(days/30.44)); }
 let NABARD_UI = null;
 function nabardUI(){
@@ -2402,8 +2402,8 @@ function autoAssessCCOps(ccLoan, from, to){
   { let d = new Date(from+'T00:00:00'); const end = new Date(to+'T00:00:00'); d.setDate(1);
     while(d<=end){
       const y=d.getFullYear(), mo=d.getMonth();
-      const mStart = new Date(y,mo,1).toISOString().slice(0,10);
-      const mEnd = new Date(y,mo+1,0).toISOString().slice(0,10);
+      const mStart = localISO(new Date(y,mo,1));
+      const mEnd = localISO(new Date(y,mo+1,0));
       months.push({ from: mStart<from?from:mStart, to: mEnd>to?to:mEnd });
       d.setMonth(d.getMonth()+1);
     }
@@ -2879,7 +2879,7 @@ function mcpUI(){
   if(!MCP_UI){
     const from = todayStr();
     const toD = new Date(from+'T00:00:00'); toD.setFullYear(toD.getFullYear()+1);
-    MCP_UI = { from, to: toD.toISOString().slice(0,10), rows:{} };
+    MCP_UI = { from, to: localISO(toD), rows:{} };
   }
   return MCP_UI;
 }

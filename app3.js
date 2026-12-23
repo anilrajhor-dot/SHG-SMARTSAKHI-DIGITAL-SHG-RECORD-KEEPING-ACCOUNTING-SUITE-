@@ -196,7 +196,7 @@ function registersPeriodRange(){
   if(w.period==='month'){
     from = w.month+'-01';
     const d = new Date(w.month+'-01T00:00:00'); const last = new Date(d.getFullYear(), d.getMonth()+1, 0);
-    to = last.toISOString().slice(0,10);
+    to = localISO(last);
     label = 'Month: '+w.month;
   } else if(w.period==='year'){
     from = w.year+'-01-01'; to = w.year+'-12-31'; label = 'Year: '+w.year;
@@ -722,7 +722,7 @@ function fyBoundsForStartYear(y){
   const [mm,dd] = (DB.profile.financialYearStart||'04-01').split('-').map(Number);
   const from = `${y}-${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
   const endDate = new Date(y+1, mm-1, dd); endDate.setDate(endDate.getDate()-1);
-  const to = endDate.toISOString().slice(0,10);
+  const to = localISO(endDate);
   return { from, to };
 }
 function fyStartYearOf(dateStr){
